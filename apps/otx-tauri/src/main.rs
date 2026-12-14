@@ -449,6 +449,67 @@ fn import_ndjson(state: State<'_, AppState>, raw_ndjson: String) -> Result<usize
         .map_err(|e| e.to_string())
 }
 
+fn home_channels_path() -> std::path::PathBuf {
+    let mut p = db_path();
+    p.pop();
+    p.push("home_channels.json");
+    p
+}
+
+fn load_home_channels() -> Vec<(String, String)> {
+    std::fs::read_to_string(home_channels_path())
+        .ok()
+        .and_then(|s| serde_json::from_str::<Vec<(String, String)>>(&s).ok())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| {
+            vec![
+                ("UCBJycsmduvYEL83R_U4JriQ".to_string(), "Marques Brownlee".to_string()),
+                ("UCXuqSBlHAE6Xw-yeJA0Tunw".to_string(), "Linus Tech Tips".to_string()),
+            ]
+        })
+}
+
+fn save_home_channels(v: &[(String, String)]) -> Result<(), String> {
+    std::fs::write(
+        home_channels_path(),
+        serde_json::to_string_pretty(v).unwrap_or_default(),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_home_channels() -> Vec<(String, String)> {
+    load_home_channels()
+}
+
+#[tauri::command]
+async fn add_home_channel(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Vec<(String, String)>, String> {
+    let res = state.extractor.search(query.trim()).await.map_err(|e| e.to_string())?;
+    let ch = res.channels.first().ok_or("no channel found")?;
+    let mut list = load_home_channels();
+    if !list.iter().any(|(id, _)| *id == ch.id) {
+        list.push((ch.id.clone(), ch.name.clone()));
+        save_home_channels(&list)?;
+    }
+    if let Ok(mut g) = state.trending_cache.lock() { *g = None; }
+    Ok(list)
+}
+
+#[tauri::command]
+fn remove_home_channel(
+    state: State<'_, AppState>,
+    channel_id: String,
+) -> Result<Vec<(String, String)>, String> {
+    let mut list = load_home_channels();
+    list.retain(|(id, _)| *id != channel_id);
+    save_home_channels(&list)?;
+    if let Ok(mut g) = state.trending_cache.lock() { *g = None; }
+    Ok(list)
+}
+
 #[tauri::command]
 async fn get_trending(state: State<'_, AppState>, force: Option<bool>) -> Result<Vec<VideoItem>, String> {
     let force_refresh = force.unwrap_or(false);
@@ -461,15 +522,8 @@ async fn get_trending(state: State<'_, AppState>, force: Option<bool>) -> Result
             }
         }
     }
-    let topics = {
-        let db = state.db.lock().map_err(|e| e.to_string())?;
-        db.get_settings().unwrap_or_default().home_topics
-    };
-    let items = state
-        .extractor
-        .home_feed(&topics)
-        .await
-        .map_err(|e| e.to_string())?;
+    let ids: Vec<String> = load_home_channels().into_iter().map(|(id, _)| id).collect();
+    let items = state.extractor.multi_channel_feed_rss(ids).await;
     if let Ok(mut guard) = state.trending_cache.lock() {
         *guard = Some(CachedList {
             fetched_at: std::time::Instant::now(),
@@ -765,6 +819,9 @@ fn main() {
             search_youtube,
             get_channel_page,
             fetch_feed,
+            get_home_channels,
+            add_home_channel,
+            remove_home_channel,
             get_votes,
             get_comments,
             search_history,
