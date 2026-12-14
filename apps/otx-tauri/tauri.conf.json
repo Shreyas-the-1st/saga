@@ -24,7 +24,10 @@
           "$HOME/Videos/OpenTubeX/**",
           "$HOME/Music/OpenTubeX/**"
         ]
-      }
+      },
+      "dangerousDisableAssetCspModification": [
+        "script-src"
+      ]
     }
   },
   "bundle": {
