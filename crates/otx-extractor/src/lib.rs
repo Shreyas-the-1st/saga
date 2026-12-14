@@ -241,7 +241,7 @@ impl Extractor {
 
         let meta = meta_res.context("failed to fetch watch-page video details")?;
 
-        let (video_streams, audio_streams, mut muxed_streams, subtitles) = match player_res {
+        let (mut video_streams, mut audio_streams, mut muxed_streams, subtitles) = match player_res {
             Ok(player) => {
                 let mut vs: Vec<(u32, StreamOption)> = player
                     .video_only_streams
@@ -330,39 +330,57 @@ impl Extractor {
             Err(_) => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
         };
 
-        // Fast yt-dlp HTTP-progressive fallback if RustyPipe returned no playable streams
+        // Reliable yt-dlp fallback (resolves 1080p DASH video+audio or progressive stream)
         if video_streams.is_empty() && muxed_streams.is_empty() {
+            let watch_url = format!("https://www.youtube.com/watch?v={}", video_id);
             if let Ok(out) = tokio::process::Command::new("yt-dlp")
+                .env("PATH", format!("{}:/usr/local/bin:/usr/bin:/bin", std::env::var("PATH").unwrap_or_default()))
                 .args([
                     "--no-playlist",
+                    "--no-warnings",
                     "-f",
-                    "best[protocol^=http][height<=1080][ext=mp4]/best[protocol^=http][height<=1080]/best[protocol^=http]",
+                    "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
                     "-g",
-                    &format!("https://www.youtube.com/watch?v={}", video_id),
+                    &watch_url,
                 ])
                 .output()
                 .await
             {
-                if out.status.success() {
-                    let url = String::from_utf8_lossy(&out.stdout)
-                        .lines()
-                        .next()
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
-                    if !url.is_empty() {
-                        muxed_streams.push(StreamOption {
-                            url,
-                            quality: "Auto (yt-dlp)".to_string(),
-                            mime: "video/mp4".to_string(),
-                            is_audio_only: false,
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                let urls: Vec<String> = stdout
+                    .lines()
+                    .map(|l| l.trim().to_string())
+                    .filter(|l| l.starts_with("http"))
+                    .collect();
+
+                if urls.len() >= 2 {
+                    video_streams.push(StreamOption {
+                        url: urls[0].clone(),
+                        quality: "1080p (yt-dlp)".to_string(),
+                        mime: "video/mp4".to_string(),
+                        is_audio_only: false,
+                    });
+                    if audio_streams.is_empty() {
+                        audio_streams.push(StreamOption {
+                            url: urls[1].clone(),
+                            quality: "Best Audio (yt-dlp)".to_string(),
+                            mime: "audio/mp4".to_string(),
+                            is_audio_only: true,
                         });
                     }
+                } else if urls.len() == 1 {
+                    muxed_streams.push(StreamOption {
+                        url: urls[0].clone(),
+                        quality: "Auto (yt-dlp)".to_string(),
+                        mime: "video/mp4".to_string(),
+                        is_audio_only: false,
+                    });
+                } else {
+                    let err_msg = String::from_utf8_lossy(&out.stderr);
+                    eprintln!("[saga yt-dlp fallback error] {}", err_msg.trim());
                 }
             }
         }
-
-
 
         let related_videos = meta
             .recommended
