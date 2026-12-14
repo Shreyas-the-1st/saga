@@ -23,6 +23,7 @@ const jsArg = x => esc(JSON.stringify(String(x ?? "")));
     let suggestTimer = null;
     let suggestItems = [];
     let suggestIdx = -1;
+    let suggestSeq = 0;
 
     function fixImgUrl(url) {
       if (!url) return "";
@@ -41,6 +42,8 @@ const jsArg = x => esc(JSON.stringify(String(x ?? "")));
 
     function hideSuggestions() {
       const drop = document.getElementById("suggestDrop");
+      clearTimeout(suggestTimer);
+      suggestSeq++;
       if (drop) drop.style.display = "none";
       suggestItems = [];
       suggestIdx = -1;
@@ -53,9 +56,12 @@ const jsArg = x => esc(JSON.stringify(String(x ?? "")));
         hideSuggestions();
         return;
       }
+      const mySeq = ++suggestSeq;
       suggestTimer = setTimeout(async () => {
         try {
-          suggestItems = await invoke("search_suggestions", { query: q });
+          const items = await invoke("search_suggestions", { query: q });
+          if (mySeq !== suggestSeq) return;
+          suggestItems = items;
           suggestIdx = -1;
           renderSuggestions();
         } catch {
@@ -72,7 +78,7 @@ const jsArg = x => esc(JSON.stringify(String(x ?? "")));
       }
       drop.style.display = "flex";
       drop.innerHTML = suggestItems.map((item, i) => `
-        <div class="suggest-item ${i === suggestIdx ? "active" : ""}" onclick="pickSuggestion(${i})">${item}</div>
+        <div class="suggest-item ${i === suggestIdx ? "active" : ""}" onclick="pickSuggestion(${i})">${esc(item)}</div>
       `).join("");
     }
 
@@ -636,6 +642,7 @@ const jsArg = x => esc(JSON.stringify(String(x ?? "")));
     }
 
     async function runSearch() {
+      hideSuggestions();
       const q = document.getElementById("globalSearch").value.trim();
       if (!q) return;
       if (q.includes("youtube.com/") || q.includes("youtu.be/") || /^[a-zA-Z0-9_-]{11}$/.test(q)) {
