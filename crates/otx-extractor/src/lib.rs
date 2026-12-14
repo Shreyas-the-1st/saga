@@ -330,7 +330,7 @@ impl Extractor {
             Err(_) => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
         };
 
-        // Reliable yt-dlp fallback (resolves 1080p DASH video+audio or progressive stream)
+        // Reliable yt-dlp fallback: extract direct HTTP MP4 video streams (1080p, 720p, 480p, 360p) + M4A audio
         if video_streams.is_empty() && muxed_streams.is_empty() {
             let watch_url = format!("https://www.youtube.com/watch?v={}", video_id);
             if let Ok(out) = tokio::process::Command::new("yt-dlp")
@@ -338,48 +338,74 @@ impl Extractor {
                 .args([
                     "--no-playlist",
                     "--no-warnings",
-                    "--extractor-args",
-                    "youtube:player_client=tv_embedded,android_vr",
-                    "-f",
-                    "best[height<=720][ext=mp4]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080]/best",
-                    "-g",
+                    "-j",
                     &watch_url,
                 ])
                 .output()
                 .await
             {
-                let stdout = String::from_utf8_lossy(&out.stdout);
-                let urls: Vec<String> = stdout
-                    .lines()
-                    .map(|l| l.trim().to_string())
-                    .filter(|l| l.starts_with("http"))
-                    .collect();
+                if let Ok(info) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+                    if let Some(formats) = info.get("formats").and_then(|f| f.as_array()) {
+                        let mut best_audio: Option<(f64, String)> = None;
+                        let mut by_height: std::collections::BTreeMap<u64, (String, String)> = std::collections::BTreeMap::new();
 
-                if urls.len() >= 2 {
-                    video_streams.push(StreamOption {
-                        url: urls[0].clone(),
-                        quality: "1080p (yt-dlp)".to_string(),
-                        mime: "video/mp4".to_string(),
-                        is_audio_only: false,
-                    });
-                    if audio_streams.is_empty() {
-                        audio_streams.push(StreamOption {
-                            url: urls[1].clone(),
-                            quality: "Best Audio (yt-dlp)".to_string(),
-                            mime: "audio/mp4".to_string(),
-                            is_audio_only: true,
-                        });
+                        for f in formats {
+                            let proto = f.get("protocol").and_then(|v| v.as_str()).unwrap_or("");
+                            if !proto.starts_with("http") {
+                                continue;
+                            }
+                            let url = match f.get("url").and_then(|v| v.as_str()) {
+                                Some(u) if u.starts_with("http") => u.to_string(),
+                                _ => continue,
+                            };
+                            let ext = f.get("ext").and_then(|v| v.as_str()).unwrap_or("");
+                            let vcodec = f.get("vcodec").and_then(|v| v.as_str()).unwrap_or("none");
+                            let acodec = f.get("acodec").and_then(|v| v.as_str()).unwrap_or("none");
+
+                            if vcodec == "none" && acodec != "none" && (ext == "m4a" || ext == "mp4" || ext == "webm") {
+                                let abr = f.get("abr").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                if best_audio.as_ref().map(|(b, _)| abr > *b).unwrap_or(true) {
+                                    best_audio = Some((abr, url));
+                                }
+                            } else if vcodec != "none" && acodec == "none" && (ext == "mp4" || ext == "webm") {
+                                let h = f.get("height").and_then(|v| v.as_u64()).unwrap_or(0);
+                                if matches!(h, 360 | 480 | 720 | 1080) {
+                                    let prefer_mp4 = ext == "mp4";
+                                    if prefer_mp4 || !by_height.contains_key(&h) {
+                                        let mime = if ext == "mp4" { "video/mp4" } else { "video/webm" };
+                                        by_height.insert(h, (url, mime.to_string()));
+                                    }
+                                }
+                            } else if vcodec != "none" && acodec != "none" && ext == "mp4" {
+                                let h = f.get("height").and_then(|v| v.as_u64()).unwrap_or(360);
+                                muxed_streams.push(StreamOption {
+                                    url,
+                                    quality: format!("{}p", h),
+                                    mime: "video/mp4".to_string(),
+                                    is_audio_only: false,
+                                });
+                            }
+                        }
+
+                        if let Some((abr, aurl)) = best_audio {
+                            if audio_streams.is_empty() {
+                                audio_streams.push(StreamOption {
+                                    url: aurl,
+                                    quality: format!("{} kbps", abr.round() as u32),
+                                    mime: "audio/mp4".to_string(),
+                                    is_audio_only: true,
+                                });
+                            }
+                            for (h, (vurl, mime)) in by_height.into_iter().rev() {
+                                video_streams.push(StreamOption {
+                                    url: vurl,
+                                    quality: format!("{}p", h),
+                                    mime,
+                                    is_audio_only: false,
+                                });
+                            }
+                        }
                     }
-                } else if urls.len() == 1 {
-                    muxed_streams.push(StreamOption {
-                        url: urls[0].clone(),
-                        quality: "Auto (yt-dlp)".to_string(),
-                        mime: "video/mp4".to_string(),
-                        is_audio_only: false,
-                    });
-                } else {
-                    let err_msg = String::from_utf8_lossy(&out.stderr);
-                    eprintln!("[saga yt-dlp fallback error] {}", err_msg.trim());
                 }
             }
         }
@@ -572,6 +598,32 @@ impl Extractor {
             resolution,
             is_live: dump.is_live.unwrap_or(false),
         })
+    }
+
+    pub async fn fetch_comments(&self, video_id: &str) -> Vec<CommentItem> {
+        self.rp
+            .query()
+            .video_comments(video_id, None)
+            .await
+            .map(|p| {
+                p.items
+                    .into_iter()
+                    .take(25)
+                    .map(|c| CommentItem {
+                        author: c.author.map(|a| a.name).unwrap_or_else(|| "User".to_string()),
+                        text: c
+                            .text
+                            .0
+                            .into_iter()
+                            .map(|seg| seg.get_text().to_owned())
+                            .collect::<Vec<_>>()
+                            .join(""),
+                        likes: c.like_count.unwrap_or(0),
+                        published: c.publish_date_txt,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 }
 

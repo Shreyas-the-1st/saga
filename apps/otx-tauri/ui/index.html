@@ -1218,7 +1218,7 @@
       const main = document.getElementById("mainView");
       const host = document.getElementById("persistentPlayerHost");
 
-      const defaultVideo = d.muxed_streams[0] || d.video_streams[0];
+      const defaultVideo = d.video_streams[0] || d.muxed_streams[0];
       const defaultAudio = d.audio_streams[0];
 
       main.innerHTML = `
@@ -1231,12 +1231,12 @@
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
                 ${avatarHtml(d.channel_avatar, d.channel_name, 34)}
                 <strong style="cursor:pointer;color:var(--warm-latte);" onclick="openChannel('${d.channel_id}')">${d.channel_name}</strong>
-                <button onclick="toggleSub('${d.channel_id}', '${d.channel_name.replace(/'/g, "\\'")}', '${fixImgUrl(d.channel_avatar)}', ${payload.is_subscribed}, this)">
+                <button style="margin:0;height:30px;display:inline-flex;align-items:center;" onclick="toggleSub('${d.channel_id}', '${d.channel_name.replace(/'/g, "\\'")}', '${fixImgUrl(d.channel_avatar)}', ${payload.is_subscribed}, this)">
                   ${payload.is_subscribed ? "Subscribed ✓" : "Subscribe"}
                 </button>
-                <div class="pl-actions" style="position:relative;display:inline-block;">
-                  <button onclick="event.stopPropagation(); openWatchPlaylistMenu(this)">Add to playlist</button>
-                </div>
+                <span style="position:relative;display:inline-flex;align-items:center;">
+                  <button style="margin:0;height:30px;display:inline-flex;align-items:center;" onclick="event.stopPropagation(); openWatchPlaylistMenu(this)">+ Playlist</button>
+                </span>
                 ${d.subtitles.length ? `<button onclick="loadTranscriptBox('${d.subtitles[0].url}')">Transcript</button>` : ""}
               </div>
               <div id="watchStats" style="font-size:12px;color:var(--cortado);">
@@ -1257,14 +1257,14 @@
 
             <div class="panel-box desc-box">${d.description || "No description."}</div>
 
-            <div class="panel-box">
-              <div class="section-title" style="font-size:11px;">Top Comments (${d.comments.length})</div>
+            <div id="commentsPanel" class="panel-box" style="margin-top:12px;">
+              <div class="section-title" style="font-size:11px;margin-bottom:8px;">Top Comments (${d.comments.length || "..."})</div>
               ${d.comments.length ? d.comments.map(c => `
                 <div class="comment-item">
                   <div style="font-size:11px;color:var(--warm-latte);margin-bottom:4px;"><strong>${c.author}</strong> • ${c.published} • 👍 ${c.likes}</div>
                   <div style="font-size:12px;white-space:pre-wrap;">${c.text}</div>
                 </div>
-              `).join("") : `<div style="color:var(--cortado);">No comments loaded.</div>`}
+              `).join("") : `<div style="color:var(--cortado);font-size:12px;">Loading comments...</div>`}
             </div>
           </div>
 
@@ -1317,52 +1317,76 @@
             ${d.subtitles.map(sub => `<track kind="subtitles" srclang="${sub.lang}" label="${sub.label}" src="${sub.url}" />`).join("")}
           </video>
           <audio id="audEl" preload="metadata" src="${defaultAudio ? defaultAudio.url : ""}"></audio>
-          <div class="player-controls">
-            <span id="miniTitle" style="display:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:var(--warm-latte);cursor:pointer;" onclick="expandMiniPlayer()">${d.title}</span>
-            <button title="Rewind 10s" onclick="nudgePlayback(-10)">⏪</button>
-            <button id="playPauseBtn" title="Play / Pause" onclick="togglePlayPause()">⏯</button>
-            <button title="Forward 10s" onclick="nudgePlayback(10)">⏩</button>
-            <span id="timeReadout" style="color:var(--cortado);font-size:11px;">0:00</span>
-            <label>Quality:
-              <select id="qualitySel" onchange="switchQuality()">
-                ${d.muxed_streams.map((s, i) => `<option value="m:${i}">${s.quality} (Muxed)</option>`).join("")}
-                ${d.video_streams.map((s, i) => `<option value="v:${i}">${s.quality} (DASH)</option>`).join("")}
-                ${(!d.muxed_streams.length && !d.video_streams.length) ? `<option value="">No playable streams</option>` : ""}
-              </select>
-            </label>
-            ${d.subtitles.length ? `
-              <label>Captions:
-                <select onchange="setCaptionTrack(this.value)">
-                  <option value="-1">Off</option>
-                  ${d.subtitles.map((sub, si) => `<option value="${si}">${sub.label}</option>`).join("")}
-                </select>
-              </label>
-            ` : ""}
-            <label><input id="audioOnlyChk" type="checkbox" onchange="toggleAudioOnly()" /> Audio</label>
-            <label>Speed:
-              <select onchange="setSpeed(this.value)">
-                <option value="0.75">0.75x</option>
-                <option value="1" selected>1.0x</option>
-                <option value="1.25">1.25x</option>
-                <option value="1.5">1.5x</option>
-                <option value="2">2.0x</option>
-              </select>
-            </label>
-            <button onclick="togglePiP()">PiP</button>
-            <button onclick="invoke('popout_mpv', { videoId: '${d.id}', maxHeight: ${appSettings.default_max_height}, audioOnly: false })">mpv</button>
-            <button onclick="triggerDownload('${d.id}', false)">DL Video</button>
-            <button onclick="triggerDownload('${d.id}', true)">DL Audio</button>
-            ${activeQueue.length > 0 ? `<button onclick="playNextInQueue()">Next ⏭</button>` : ""}
-            <button title="Close Mini-Player" onclick="closeMiniPlayer()">✕</button>
-            <span id="dlStatus" style="color:var(--warm-latte);"></span>
+          <div class="player-controls" style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span id="miniTitle" style="display:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:var(--warm-latte);cursor:pointer;" onclick="expandMiniPlayer()">${d.title}</span>
+                <button title="Rewind 10s" onclick="nudgePlayback(-10)">⏪</button>
+                <button id="playPauseBtn" title="Play / Pause" onclick="togglePlayPause()">⏯</button>
+                <button title="Forward 10s" onclick="nudgePlayback(10)">⏩</button>
+                <span id="timeReadout" style="color:var(--cortado);font-size:11px;margin-left:4px;">0:00</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <label style="display:inline-flex;align-items:center;gap:5px;">Quality
+                  <select id="qualitySel" onchange="switchQuality()">
+                    ${d.video_streams.map((s, i) => `<option value="v:${i}">${s.quality}</option>`).join("")}
+                    ${d.muxed_streams.map((s, i) => `<option value="m:${i}">${s.quality} (Muxed)</option>`).join("")}
+                    ${(!d.muxed_streams.length && !d.video_streams.length) ? `<option value="">No playable streams</option>` : ""}
+                  </select>
+                </label>
+                <label style="display:inline-flex;align-items:center;gap:5px;">Speed
+                  <select onchange="setSpeed(this.value)">
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1.0x</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2.0x</option>
+                  </select>
+                </label>
+                ${d.subtitles.length ? `
+                  <label style="display:inline-flex;align-items:center;gap:5px;">CC
+                    <select onchange="setCaptionTrack(this.value)">
+                      <option value="-1">Off</option>
+                      ${d.subtitles.map((sub, si) => `<option value="${si}">${sub.label}</option>`).join("")}
+                    </select>
+                  </label>
+                ` : ""}
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-top:6px;border-top:1px solid var(--mocha);">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input id="audioOnlyChk" type="checkbox" onchange="toggleAudioOnly()" /> Audio only</label>
+                <button onclick="togglePiP()">PiP</button>
+                <button onclick="invoke('popout_mpv', { videoId: '${d.id}', maxHeight: ${appSettings.default_max_height}, audioOnly: false })">mpv</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button onclick="triggerDownload('${d.id}', false)">↓ Video</button>
+                <button onclick="triggerDownload('${d.id}', true)">↓ Audio</button>
+                ${activeQueue.length > 0 ? `<button onclick="playNextInQueue()">Next ⏭</button>` : ""}
+                <button title="Close Mini-Player" onclick="closeMiniPlayer()">✕</button>
+                <span id="dlStatus" style="color:var(--warm-latte);font-size:11px;"></span>
+              </div>
+            </div>
           </div>
         </div>
       `;
 
-      wireSyncPlayer(d.id, d.muxed_streams.length === 0 && d.video_streams.length > 0, payload.resume_secs || 0);
+      wireSyncPlayer(d.id, d.video_streams.length > 0, payload.resume_secs || 0);
       invoke("get_votes", { videoId: d.id }).then(v => {
         const badge = document.getElementById("rydBadge");
         if (badge && v) badge.textContent = ` • 👍 ${v.likes} • 👎 ${v.dislikes}`;
+      }).catch(() => {});
+
+      invoke("get_comments", { videoId: d.id }).then(list => {
+        const panel = document.getElementById("commentsPanel");
+        if (!panel || !Array.isArray(list)) return;
+        panel.innerHTML = `<div class="section-title" style="font-size:11px;margin-bottom:8px;">Top Comments (${list.length})</div>` +
+          (list.length ? list.map(c => `
+            <div class="comment-item">
+              <div style="font-size:11px;color:var(--warm-latte);margin-bottom:4px;"><strong>${c.author}</strong> • ${c.published} • 👍 ${c.likes}</div>
+              <div style="font-size:12px;white-space:pre-wrap;">${c.text}</div>
+            </div>
+          `).join("") : `<div style="color:var(--cortado);font-size:12px;">No comments loaded.</div>`);
       }).catch(() => {});
     }
 

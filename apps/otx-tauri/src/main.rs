@@ -549,6 +549,11 @@ async fn fetch_feed(state: State<'_, AppState>, force: Option<bool>) -> Result<V
 }
 
 #[tauri::command]
+async fn get_comments(state: State<'_, AppState>, video_id: String) -> Result<Vec<otx_core::CommentItem>, String> {
+    Ok(state.extractor.fetch_comments(&video_id).await)
+}
+
+#[tauri::command]
 async fn get_votes(state: State<'_, AppState>, video_id: String) -> Result<Option<VoteCounts>, String> {
     Ok(state
         .integrations
@@ -761,6 +766,7 @@ fn main() {
             get_channel_page,
             fetch_feed,
             get_votes,
+            get_comments,
             search_history,
             open_watch,
             popout_mpv,
