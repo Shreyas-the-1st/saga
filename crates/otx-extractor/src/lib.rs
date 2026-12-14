@@ -338,8 +338,10 @@ impl Extractor {
                 .args([
                     "--no-playlist",
                     "--no-warnings",
+                    "--extractor-args",
+                    "youtube:player_client=tv_embedded,android_vr",
                     "-f",
-                    "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
+                    "best[height<=720][ext=mp4]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080]/best",
                     "-g",
                     &watch_url,
                 ])
@@ -389,16 +391,7 @@ impl Extractor {
             .map(map_rp_video)
             .collect();
 
-        let raw_comments = if meta.top_comments.items.is_empty() {
-            self.rp
-                .query()
-                .video_comments(video_id, None)
-                .await
-                .map(|p| p.items)
-                .unwrap_or_default()
-        } else {
-            meta.top_comments.items
-        };
+        let raw_comments = meta.top_comments.items;
 
         let comments = raw_comments
             .into_iter()

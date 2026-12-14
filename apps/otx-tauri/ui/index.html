@@ -1313,10 +1313,10 @@
       host.innerHTML = `
         <div class="player-shell">
           <div id="sbToast" class="sb-toast"></div>
-          <video id="vidEl" controls autoplay preload="auto" playsinline crossorigin="anonymous" src="${defaultVideo ? defaultVideo.url : ""}">
+          <video id="vidEl" controls autoplay preload="metadata" playsinline crossorigin="anonymous" src="${defaultVideo ? defaultVideo.url : ""}">
             ${d.subtitles.map(sub => `<track kind="subtitles" srclang="${sub.lang}" label="${sub.label}" src="${sub.url}" />`).join("")}
           </video>
-          <audio id="audEl" preload="auto" src="${defaultAudio ? defaultAudio.url : ""}"></audio>
+          <audio id="audEl" preload="metadata" src="${defaultAudio ? defaultAudio.url : ""}"></audio>
           <div class="player-controls">
             <span id="miniTitle" style="display:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:var(--warm-latte);cursor:pointer;" onclick="expandMiniPlayer()">${d.title}</span>
             <button title="Rewind 10s" onclick="nudgePlayback(-10)">⏪</button>

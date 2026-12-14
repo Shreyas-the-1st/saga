@@ -26,7 +26,9 @@ async fn start_stream_proxy() -> u16 {
         .expect("failed to bind local stream proxy");
     let port = listener.local_addr().unwrap().port();
     let client = reqwest::Client::builder()
-        .pool_max_idle_per_host(8)
+        .pool_max_idle_per_host(2)
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .read_timeout(std::time::Duration::from_secs(15))
         .tcp_nodelay(true)
         .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         .build()
@@ -84,7 +86,8 @@ async fn start_stream_proxy() -> u16 {
                         }
                         while let Ok(Some(chunk)) = resp.chunk().await {
                             if writer.write_all(&chunk).await.is_err() {
-                                break;
+                                drop(resp);
+                                return;
                             }
                         }
                     }
