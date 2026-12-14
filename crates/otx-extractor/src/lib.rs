@@ -127,12 +127,14 @@ impl Extractor {
     }
 
     pub async fn search(&self, query: &str) -> Result<SearchResults> {
-        let res = self
-            .rp
-            .query()
+        let q = self.rp.query();
+        let mut res = q
             .search::<YouTubeItem, _>(query)
             .await
             .context("YouTube search failed")?;
+
+        // Page one often holds few videos; pull continuation pages (best effort).
+        let _ = res.items.extend_limit(&q, 30).await;
 
         let mut videos = Vec::new();
         let mut channels = Vec::new();
