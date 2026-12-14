@@ -239,68 +239,124 @@ impl Extractor {
             q2.video_details(video_id),
         );
 
-        let player = player_res.context("failed to fetch video player streams")?;
         let meta = meta_res.context("failed to fetch watch-page video details")?;
 
-        let video_streams = player
-            .video_only_streams
-            .into_iter()
-            .map(|s| StreamOption {
-                url: s.url,
-                quality: format!(
-                    "{}p{}",
-                    s.height,
-                    if s.fps > 30 {
-                        s.fps.to_string()
-                    } else {
-                        String::new()
+        let (video_streams, audio_streams, mut muxed_streams, subtitles) = match player_res {
+            Ok(player) => {
+                let mut vs: Vec<(u32, StreamOption)> = player
+                    .video_only_streams
+                    .into_iter()
+                    .filter(|s| s.mime.contains("mp4") || s.mime.contains("webm"))
+                    .map(|s| {
+                        (
+                            s.height,
+                            StreamOption {
+                                url: s.url,
+                                quality: format!(
+                                    "{}p{}",
+                                    s.height,
+                                    if s.fps > 30 {
+                                        s.fps.to_string()
+                                    } else {
+                                        String::new()
+                                    }
+                                ),
+                                mime: s.mime,
+                                is_audio_only: false,
+                            },
+                        )
+                    })
+                    .collect();
+                vs.sort_by(|a, b| b.0.cmp(&a.0));
+                let vs_clean: Vec<StreamOption> = vs.into_iter().map(|(_, opt)| opt).collect();
+
+                let mut aus: Vec<(u32, StreamOption)> = player
+                    .audio_streams
+                    .into_iter()
+                    .map(|s| {
+                        (
+                            s.bitrate,
+                            StreamOption {
+                                url: s.url,
+                                quality: format!("{} kbps", s.bitrate / 1000),
+                                mime: s.mime,
+                                is_audio_only: true,
+                            },
+                        )
+                    })
+                    .collect();
+                aus.sort_by(|a, b| b.0.cmp(&a.0));
+                let aus_clean: Vec<StreamOption> = aus.into_iter().map(|(_, opt)| opt).collect();
+
+                let mut ms: Vec<(u32, StreamOption)> = player
+                    .video_streams
+                    .into_iter()
+                    .map(|s| {
+                        (
+                            s.height,
+                            StreamOption {
+                                url: s.url,
+                                quality: format!("{}p", s.height),
+                                mime: s.mime,
+                                is_audio_only: false,
+                            },
+                        )
+                    })
+                    .collect();
+                ms.sort_by(|a, b| b.0.cmp(&a.0));
+                let ms_clean: Vec<StreamOption> = ms.into_iter().map(|(_, opt)| opt).collect();
+
+                let subs = player
+                    .subtitles
+                    .into_iter()
+                    .map(|sub| {
+                        let vtt_url = if sub.url.contains("fmt=") {
+                            sub.url
+                        } else if sub.url.contains('?') {
+                            format!("{}&fmt=vtt", sub.url)
+                        } else {
+                            format!("{}?fmt=vtt", sub.url)
+                        };
+                        SubtitleOption {
+                            lang: sub.lang,
+                            label: sub.lang_name,
+                            url: vtt_url,
+                        }
+                    })
+                    .collect();
+
+                (vs_clean, aus_clean, ms_clean, subs)
+            }
+            Err(_) => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+        };
+
+        // Fast yt-dlp fallback if RustyPipe returned no playable streams
+        if video_streams.is_empty() && muxed_streams.is_empty() {
+            if let Ok(out) = tokio::process::Command::new("yt-dlp")
+                .args([
+                    "-f",
+                    "best[height<=1080][ext=mp4]/best[height<=1080]/best",
+                    "-g",
+                    &format!("https://www.youtube.com/watch?v={}", video_id),
+                ])
+                .output()
+                .await
+            {
+                if out.status.success() {
+                    let url = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if !url.is_empty() {
+                        muxed_streams.push(StreamOption {
+                            url,
+                            quality: "Auto (yt-dlp)".to_string(),
+                            mime: "video/mp4".to_string(),
+                            is_audio_only: false,
+                        });
                     }
-                ),
-                mime: s.mime,
-                is_audio_only: false,
-            })
-            .collect();
-
-        let audio_streams = player
-            .audio_streams
-            .into_iter()
-            .map(|s| StreamOption {
-                url: s.url,
-                quality: format!("{} kbps", s.bitrate / 1000),
-                mime: s.mime,
-                is_audio_only: true,
-            })
-            .collect();
-
-        let muxed_streams = player
-            .video_streams
-            .into_iter()
-            .map(|s| StreamOption {
-                url: s.url,
-                quality: format!("{}p", s.height),
-                mime: s.mime,
-                is_audio_only: false,
-            })
-            .collect();
-
-        let subtitles = player
-            .subtitles
-            .into_iter()
-            .map(|sub| {
-                let vtt_url = if sub.url.contains("fmt=") {
-                    sub.url
-                } else if sub.url.contains('?') {
-                    format!("{}&fmt=vtt", sub.url)
-                } else {
-                    format!("{}?fmt=vtt", sub.url)
-                };
-                SubtitleOption {
-                    lang: sub.lang,
-                    label: sub.lang_name,
-                    url: vtt_url,
                 }
-            })
-            .collect();
+            }
+        }
+
+
 
         let related_videos = meta
             .recommended

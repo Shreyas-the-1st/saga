@@ -15,6 +15,7 @@ otx-extractor = { path = "../../crates/otx-extractor" }
 otx-integrations = { path = "../../crates/otx-integrations" }
 otx-player = { path = "../../crates/otx-player" }
 otx-sync = { path = "../../crates/otx-sync" }
+reqwest = { workspace = true, features = ["rustls-tls"] }
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = ["protocol-asset", ] }

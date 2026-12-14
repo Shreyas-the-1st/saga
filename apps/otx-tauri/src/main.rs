@@ -16,6 +16,120 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::State;
 
+
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpListener;
+
+async fn start_stream_proxy() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("failed to bind local stream proxy");
+    let port = listener.local_addr().unwrap().port();
+    let client = reqwest::Client::builder()
+        .pool_max_idle_per_host(8)
+        .tcp_nodelay(true)
+        .user_agent("com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip")
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
+
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let client = client.clone();
+            tokio::spawn(async move {
+                let (reader, mut writer) = stream.split();
+                let mut buf_reader = BufReader::new(reader);
+                let mut request_line = String::new();
+                if buf_reader.read_line(&mut request_line).await.unwrap_or(0) == 0 {
+                    return;
+                }
+                let path = request_line.split_whitespace().nth(1).unwrap_or("");
+                let mut range_header: Option<String> = None;
+                loop {
+                    let mut line = String::new();
+                    if buf_reader.read_line(&mut line).await.unwrap_or(0) <= 2 {
+                        break;
+                    }
+                    if let Some((k, v)) = line.split_once(':') {
+                        if k.trim().eq_ignore_ascii_case("range") {
+                            range_header = Some(v.trim().to_string());
+                        }
+                    }
+                }
+
+                let encoded_url = path.strip_prefix("/stream?u=").unwrap_or("");
+                let target_url = urlencoding_decode(encoded_url);
+                if target_url.is_empty() {
+                    let _ = writer.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n").await;
+                    return;
+                }
+
+                let mut req = client.get(&target_url);
+                if let Some(r) = range_header {
+                    req = req.header("Range", r);
+                }
+
+                match req.send().await {
+                    Ok(mut resp) => {
+                        let status = resp.status().as_u16();
+                        let reason = resp.status().canonical_reason().unwrap_or("OK");
+                        let mut head = format!("HTTP/1.1 {} {}\r\nAccess-Control-Allow-Origin: *\r\n", status, reason);
+                        for name in ["content-type", "content-length", "content-range", "accept-ranges"] {
+                            if let Some(val) = resp.headers().get(name).and_then(|v| v.to_str().ok()) {
+                                head.push_str(&format!("{}: {}\r\n", name, val));
+                            }
+                        }
+                        head.push_str("Connection: close\r\n\r\n");
+                        if writer.write_all(head.as_bytes()).await.is_err() {
+                            return;
+                        }
+                        while let Ok(Some(chunk)) = resp.chunk().await {
+                            if writer.write_all(&chunk).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    Err(_) => {
+                        let _ = writer.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n").await;
+                    }
+                }
+            });
+        }
+    });
+
+    port
+}
+
+fn urlencoding_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2);
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+fn urlencoding_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
 struct CachedList {
     fetched_at: std::time::Instant,
     items: Vec<VideoItem>,
@@ -28,6 +142,7 @@ struct AppState {
     player: Arc<MpvController>,
     feed_cache: Mutex<Option<CachedList>>,
     trending_cache: Mutex<Option<CachedList>>,
+    proxy_port: u16,
 }
 
 #[derive(Serialize)]
@@ -498,6 +613,18 @@ async fn open_watch(
         (false, 0)
     };
 
+    let port = state.proxy_port;
+    let wrap_proxy = |u: &str| format!("http://127.0.0.1:{}/stream?u={}", port, urlencoding_encode(u));
+    for st in &mut details.video_streams {
+        st.url = wrap_proxy(&st.url);
+    }
+    for st in &mut details.audio_streams {
+        st.url = wrap_proxy(&st.url);
+    }
+    for st in &mut details.muxed_streams {
+        st.url = wrap_proxy(&st.url);
+    }
+
     Ok(WatchPayload {
         details,
         segments: sb_res.unwrap_or_default(),
@@ -589,6 +716,7 @@ async fn sync_pull(
 }
 
 fn main() {
+    let proxy_port = tauri::async_runtime::block_on(start_stream_proxy());
     let db = Database::open(db_path()).expect("failed to initialize SQLite database");
     let app_state = AppState {
         db: Mutex::new(db),
@@ -597,6 +725,7 @@ fn main() {
         player: Arc::new(MpvController::new("main")),
         feed_cache: Mutex::new(None),
         trending_cache: Mutex::new(None),
+        proxy_port,
     };
 
     tauri::Builder::default()

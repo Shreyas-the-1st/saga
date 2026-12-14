@@ -1218,7 +1218,7 @@
       const main = document.getElementById("mainView");
       const host = document.getElementById("persistentPlayerHost");
 
-      const defaultVideo = d.video_streams[0] || d.muxed_streams[0];
+      const defaultVideo = d.muxed_streams[0] || d.video_streams[0];
       const defaultAudio = d.audio_streams[0];
 
       main.innerHTML = `
@@ -1358,7 +1358,7 @@
         </div>
       `;
 
-      wireSyncPlayer(d.id, d.video_streams.length > 0, payload.resume_secs || 0);
+      wireSyncPlayer(d.id, d.muxed_streams.length === 0 && d.video_streams.length > 0, payload.resume_secs || 0);
       invoke("get_votes", { videoId: d.id }).then(v => {
         const badge = document.getElementById("rydBadge");
         if (badge && v) badge.textContent = ` • 👍 ${v.likes} • 👎 ${v.dislikes}`;
