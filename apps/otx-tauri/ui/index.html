@@ -1437,8 +1437,17 @@
           }
         }
       });
+          vid.addEventListener("volumechange", () => {
+        if (aud) {
+          aud.muted = vid.muted;
+          aud.volume = vid.volume;
+        }
+      });
+      if (aud) {
+        aud.muted = vid.muted;
+        aud.volume = vid.volume;
+      }
     }
-
     function switchQuality() {
       if (!currentWatch) return;
       const vid = document.getElementById("vidEl");

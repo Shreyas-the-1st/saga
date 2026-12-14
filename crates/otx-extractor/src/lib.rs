@@ -389,9 +389,18 @@ impl Extractor {
             .map(map_rp_video)
             .collect();
 
-        let comments = meta
-            .top_comments
-            .items
+        let raw_comments = if meta.top_comments.items.is_empty() {
+            self.rp
+                .query()
+                .video_comments(video_id, None)
+                .await
+                .map(|p| p.items)
+                .unwrap_or_default()
+        } else {
+            meta.top_comments.items
+        };
+
+        let comments = raw_comments
             .into_iter()
             .take(25)
             .map(|c| CommentItem {
