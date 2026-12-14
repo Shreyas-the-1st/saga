@@ -28,7 +28,7 @@ async fn start_stream_proxy() -> u16 {
     let client = reqwest::Client::builder()
         .pool_max_idle_per_host(8)
         .tcp_nodelay(true)
-        .user_agent("com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip")
+        .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         .build()
         .unwrap_or_else(|_| reqwest::Client::new());
 

@@ -1325,8 +1325,9 @@
             <span id="timeReadout" style="color:var(--cortado);font-size:11px;">0:00</span>
             <label>Quality:
               <select id="qualitySel" onchange="switchQuality()">
-                ${d.video_streams.map((s, i) => `<option value="v:${i}">${s.quality} (DASH)</option>`).join("")}
                 ${d.muxed_streams.map((s, i) => `<option value="m:${i}">${s.quality} (Muxed)</option>`).join("")}
+                ${d.video_streams.map((s, i) => `<option value="v:${i}">${s.quality} (DASH)</option>`).join("")}
+                ${(!d.muxed_streams.length && !d.video_streams.length) ? `<option value="">No playable streams</option>` : ""}
               </select>
             </label>
             ${d.subtitles.length ? `

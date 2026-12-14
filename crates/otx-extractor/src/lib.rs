@@ -235,7 +235,7 @@ impl Extractor {
         let q1 = self.rp.query();
         let q2 = self.rp.query();
         let (player_res, meta_res) = tokio::join!(
-            q1.player_from_client(video_id, ClientType::Android),
+            q1.player_from_clients(video_id, &[ClientType::Tv, ClientType::Desktop]),
             q2.video_details(video_id),
         );
 
@@ -330,12 +330,13 @@ impl Extractor {
             Err(_) => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
         };
 
-        // Fast yt-dlp fallback if RustyPipe returned no playable streams
+        // Fast yt-dlp HTTP-progressive fallback if RustyPipe returned no playable streams
         if video_streams.is_empty() && muxed_streams.is_empty() {
             if let Ok(out) = tokio::process::Command::new("yt-dlp")
                 .args([
+                    "--no-playlist",
                     "-f",
-                    "best[height<=1080][ext=mp4]/best[height<=1080]/best",
+                    "best[protocol^=http][height<=1080][ext=mp4]/best[protocol^=http][height<=1080]/best[protocol^=http]",
                     "-g",
                     &format!("https://www.youtube.com/watch?v={}", video_id),
                 ])
@@ -343,7 +344,12 @@ impl Extractor {
                 .await
             {
                 if out.status.success() {
-                    let url = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    let url = String::from_utf8_lossy(&out.stdout)
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
                     if !url.is_empty() {
                         muxed_streams.push(StreamOption {
                             url,
