@@ -337,8 +337,9 @@ const jsArg = x => esc(JSON.stringify(String(x ?? "")));
       filteredVideosCache = filterShorts(videos);
       const main = document.getElementById("mainView");
       main.innerHTML = `
-        ${extraHtml}
-        <h2 class="section-title">${title} (${filteredVideosCache.length})</h2>
+        ${extraHtml.includes("showTrending(true)")
+          ? `<div class="feed-head"><h2 class="section-title" style="margin:0;text-transform:none;font-size:15px;">Home Feed</h2><button onclick="showTrending(true)">↻ Refresh Feed</button></div>`
+          : `${extraHtml}<h2 class="section-title">${title} (${filteredVideosCache.length})</h2>`}
         <div class="grid">
           ${filteredVideosCache.map((v, idx) => {
             const prog = progressMap[v.id];
