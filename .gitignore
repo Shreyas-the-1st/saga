@@ -3,3 +3,7 @@
 *.sqlite-wal
 *.sqlite-shm
 rustypipe_cache.json
+/fix_*.py
+/patch_*.py
+/optimize_*.py
+/.bak

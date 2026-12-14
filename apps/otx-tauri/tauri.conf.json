@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Sága",
+  "productName": "S\u00e1ga",
   "version": "0.1.0",
   "identifier": "org.opentubex.rs",
   "build": {
@@ -10,22 +10,27 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Sága",
+        "title": "S\u00e1ga",
         "width": 1240,
         "height": 820,
         "resizable": true
       }
     ],
     "security": {
-      "csp": null,
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: asset: http://asset.localhost; media-src 'self' https: blob: asset: http://asset.localhost http://127.0.0.1:*; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* https:; object-src 'none'; base-uri 'none'; frame-src 'none'",
       "assetProtocol": {
         "enable": true,
-        "scope": ["$HOME/Videos/OpenTubeX/**", "$HOME/Music/OpenTubeX/**"]
+        "scope": [
+          "$HOME/Videos/OpenTubeX/**",
+          "$HOME/Music/OpenTubeX/**"
+        ]
       }
     }
   },
   "bundle": {
     "active": false,
-    "icon": ["icons/icon.png"]
+    "icon": [
+      "icons/icon.png"
+    ]
   }
 }
