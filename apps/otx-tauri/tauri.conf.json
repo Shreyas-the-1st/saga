@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "OpenTubeX-RS",
+  "productName": "Sága",
   "version": "0.1.0",
   "identifier": "org.opentubex.rs",
   "build": {
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "OpenTubeX-RS",
+        "title": "Sága",
         "width": 1240,
         "height": 820,
         "resizable": true
