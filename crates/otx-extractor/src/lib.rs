@@ -167,6 +167,44 @@ impl Extractor {
         Ok((channel, videos))
     }
 
+    pub async fn multi_channel_feed_rss(&self, channel_ids: Vec<String>) -> Vec<VideoItem> {
+        let tasks: Vec<_> = channel_ids
+            .into_iter()
+            .map(|cid| {
+                let q = self.rp.query();
+                tokio::spawn(async move {
+                    let feed = q.channel_rss(&cid).await.ok()?;
+                    let items: Vec<VideoItem> = feed
+                        .videos
+                        .into_iter()
+                        .map(|v| VideoItem {
+                            id: v.id,
+                            title: v.name,
+                            channel_id: feed.id.clone(),
+                            channel_name: feed.name.clone(),
+                            source: MediaSource::YouTube,
+                            duration_secs: None,
+                            view_count: Some(v.view_count),
+                            published_at: DateTime::from_timestamp(v.publish_date.unix_timestamp(), 0),
+                            thumbnail_url: Some(v.thumbnail.url),
+                            is_short: false,
+                        })
+                        .collect();
+                    Some(items)
+                })
+            })
+            .collect();
+
+        let mut all_videos = Vec::new();
+        for task in tasks {
+            if let Ok(Some(mut items)) = task.await {
+                all_videos.append(&mut items);
+            }
+        }
+        all_videos.sort_by(|a, b| b.published_at.cmp(&a.published_at));
+        all_videos
+    }
+
     pub async fn channel_feed_rss(&self, channel_id: &str) -> Result<Vec<VideoItem>> {
         let feed = self
             .rp
@@ -197,7 +235,7 @@ impl Extractor {
         let q1 = self.rp.query();
         let q2 = self.rp.query();
         let (player_res, meta_res) = tokio::join!(
-            q1.player_from_clients(video_id, &[ClientType::Android, ClientType::Tv]),
+            q1.player_from_client(video_id, ClientType::Android),
             q2.video_details(video_id),
         );
 

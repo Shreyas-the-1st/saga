@@ -16,11 +16,18 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::State;
 
+struct CachedList {
+    fetched_at: std::time::Instant,
+    items: Vec<VideoItem>,
+}
+
 struct AppState {
     db: Mutex<Database>,
     extractor: Extractor,
     integrations: IntegrationsClient,
     player: Arc<MpvController>,
+    feed_cache: Mutex<Option<CachedList>>,
+    trending_cache: Mutex<Option<CachedList>>,
 }
 
 #[derive(Serialize)]
@@ -325,16 +332,33 @@ fn import_ndjson(state: State<'_, AppState>, raw_ndjson: String) -> Result<usize
 }
 
 #[tauri::command]
-async fn get_trending(state: State<'_, AppState>) -> Result<Vec<VideoItem>, String> {
+async fn get_trending(state: State<'_, AppState>, force: Option<bool>) -> Result<Vec<VideoItem>, String> {
+    let force_refresh = force.unwrap_or(false);
+    if !force_refresh {
+        if let Ok(guard) = state.trending_cache.lock() {
+            if let Some(cached) = guard.as_ref() {
+                if cached.fetched_at.elapsed().as_secs() < 300 && !cached.items.is_empty() {
+                    return Ok(cached.items.clone());
+                }
+            }
+        }
+    }
     let topics = {
         let db = state.db.lock().map_err(|e| e.to_string())?;
         db.get_settings().unwrap_or_default().home_topics
     };
-    state
+    let items = state
         .extractor
         .home_feed(&topics)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if let Ok(mut guard) = state.trending_cache.lock() {
+        *guard = Some(CachedList {
+            fetched_at: std::time::Instant::now(),
+            items: items.clone(),
+        });
+    }
+    Ok(items)
 }
 
 #[tauri::command]
@@ -376,21 +400,43 @@ async fn get_channel_page(
 }
 
 #[tauri::command]
-async fn fetch_feed(state: State<'_, AppState>) -> Result<Vec<VideoItem>, String> {
-    let subs = {
-        let db = state.db.lock().map_err(|e| e.to_string())?;
-        db.list_subscriptions().map_err(|e| e.to_string())?
-    };
-
-    let mut all_videos = Vec::new();
-    for sub in subs {
-        if let Ok(mut items) = state.extractor.channel_feed_rss(&sub.id).await {
-            all_videos.append(&mut items);
+async fn fetch_feed(state: State<'_, AppState>, force: Option<bool>) -> Result<Vec<VideoItem>, String> {
+    let force_refresh = force.unwrap_or(false);
+    if !force_refresh {
+        if let Ok(guard) = state.feed_cache.lock() {
+            if let Some(cached) = guard.as_ref() {
+                if cached.fetched_at.elapsed().as_secs() < 180 && !cached.items.is_empty() {
+                    return Ok(cached.items.clone());
+                }
+            }
         }
     }
+    let sub_ids: Vec<String> = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        db.list_subscriptions()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|c| c.id)
+            .collect()
+    };
 
-    all_videos.sort_by(|a, b| b.published_at.cmp(&a.published_at));
+    let all_videos = state.extractor.multi_channel_feed_rss(sub_ids).await;
+    if let Ok(mut guard) = state.feed_cache.lock() {
+        *guard = Some(CachedList {
+            fetched_at: std::time::Instant::now(),
+            items: all_videos.clone(),
+        });
+    }
     Ok(all_videos)
+}
+
+#[tauri::command]
+async fn get_votes(state: State<'_, AppState>, video_id: String) -> Result<Option<VoteCounts>, String> {
+    Ok(state
+        .integrations
+        .return_youtube_dislike(&video_id)
+        .await
+        .unwrap_or(None))
 }
 
 #[tauri::command]
@@ -410,12 +456,12 @@ async fn open_watch(
     target: String,
 ) -> Result<WatchPayload, String> {
     let vid = extract_video_id(&target);
-    let (details_res, sb_res, dearrow_res, ryd_res) = tokio::join!(
+    let (details_res, sb_res, dearrow_res) = tokio::join!(
         state.extractor.video_details(&vid),
         state.integrations.sponsorblock_segments(&vid),
         state.integrations.dearrow_branding(&vid),
-        state.integrations.return_youtube_dislike(&vid),
     );
+    let ryd_res: Result<Option<VoteCounts>, anyhow::Error> = Ok(None);
 
     let mut details = details_res.map_err(|e| e.to_string())?;
     if let Ok(Some(branding)) = dearrow_res {
@@ -549,6 +595,8 @@ fn main() {
         extractor: Extractor::new(),
         integrations: IntegrationsClient::new(),
         player: Arc::new(MpvController::new("main")),
+        feed_cache: Mutex::new(None),
+        trending_cache: Mutex::new(None),
     };
 
     tauri::Builder::default()
@@ -580,6 +628,7 @@ fn main() {
             search_youtube,
             get_channel_page,
             fetch_feed,
+            get_votes,
             search_history,
             open_watch,
             popout_mpv,

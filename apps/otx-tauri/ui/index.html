@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="referrer" content="no-referrer" />
+  <link rel="preconnect" href="https://i.ytimg.com" crossorigin />
+  <link rel="preconnect" href="https://yt3.ggpht.com" crossorigin />
+  <link rel="dns-prefetch" href="https://googlevideo.com" />
   <title>Sága</title>
   <style>
     :root {
@@ -876,25 +879,36 @@
       showDownloads();
     }
 
-    async function showTrending() {
+    async function showTrending(forceRefresh = false) {
       setActiveNav("nav-trending");
-      await refreshProgressMap();
-      document.getElementById("mainView").innerHTML = `<div class="section-title">Loading Home Feed...</div>`;
-      try {
-        const [subFeed, explore] = await Promise.all([
-          invoke("fetch_feed").catch(() => []),
-          invoke("get_trending").catch(() => [])
-        ]);
+      refreshProgressMap();
+      const main = document.getElementById("mainView");
+      if (!currentVideos.length || forceRefresh) {
+        main.innerHTML = `<div class="section-title">Loading Home Feed...</div>`;
+      }
+      let subItems = [];
+      let expItems = [];
+      const mergeAndPaint = () => {
         const seen = new Set();
-        const combined = [...subFeed.slice(0, 8), ...explore].filter(v => {
+        const combined = [...subItems.slice(0, 8), ...expItems].filter(v => {
           if (seen.has(v.id)) return false;
           seen.add(v.id);
           return true;
         });
-        renderVideoGrid("Home Feed", combined);
-      } catch (e) {
-        document.getElementById("mainView").innerHTML = `<div class="section-title">Error: ${e}</div>`;
-      }
+        if (combined.length) {
+          const refreshBtn = `<div style="margin-bottom:12px;display:flex;justify-content:flex-end;"><button onclick="showTrending(true)">↻ Refresh Feed</button></div>`;
+          renderVideoGrid("Home Feed", combined, refreshBtn);
+        }
+      };
+
+      const pExp = invoke("get_trending", { force: forceRefresh })
+        .then(items => { expItems = items || []; mergeAndPaint(); })
+        .catch(() => {});
+      const pSub = invoke("fetch_feed", { force: forceRefresh })
+        .then(items => { subItems = items || []; mergeAndPaint(); })
+        .catch(() => {});
+
+      await Promise.all([pExp, pSub]);
     }
 
     async function showFeed() {
@@ -1225,9 +1239,9 @@
                 </div>
                 ${d.subtitles.length ? `<button onclick="loadTranscriptBox('${d.subtitles[0].url}')">Transcript</button>` : ""}
               </div>
-              <div style="font-size:12px;color:var(--cortado);">
+              <div id="watchStats" style="font-size:12px;color:var(--cortado);">
                 ${fmtViews(d.view_count)}
-                ${payload.votes ? ` • 👍 ${payload.votes.likes} • 👎 ${payload.votes.dislikes}` : ""}
+                <span id="rydBadge">${payload.votes ? ` • 👍 ${payload.votes.likes} • 👎 ${payload.votes.dislikes}` : ""}</span>
                 ${activeSegments.length ? ` • SponsorBlock: ${activeSegments.length}` : ""}
               </div>
             </div>
@@ -1299,10 +1313,10 @@
       host.innerHTML = `
         <div class="player-shell">
           <div id="sbToast" class="sb-toast"></div>
-          <video id="vidEl" controls autoplay crossorigin="anonymous" src="${defaultVideo ? defaultVideo.url : ""}">
+          <video id="vidEl" controls autoplay preload="auto" playsinline crossorigin="anonymous" src="${defaultVideo ? defaultVideo.url : ""}">
             ${d.subtitles.map(sub => `<track kind="subtitles" srclang="${sub.lang}" label="${sub.label}" src="${sub.url}" />`).join("")}
           </video>
-          <audio id="audEl" src="${defaultAudio ? defaultAudio.url : ""}"></audio>
+          <audio id="audEl" preload="auto" src="${defaultAudio ? defaultAudio.url : ""}"></audio>
           <div class="player-controls">
             <span id="miniTitle" style="display:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:var(--warm-latte);cursor:pointer;" onclick="expandMiniPlayer()">${d.title}</span>
             <button title="Rewind 10s" onclick="nudgePlayback(-10)">⏪</button>
@@ -1345,6 +1359,10 @@
       `;
 
       wireSyncPlayer(d.id, d.video_streams.length > 0, payload.resume_secs || 0);
+      invoke("get_votes", { videoId: d.id }).then(v => {
+        const badge = document.getElementById("rydBadge");
+        if (badge && v) badge.textContent = ` • 👍 ${v.likes} • 👎 ${v.dislikes}`;
+      }).catch(() => {});
     }
 
     const _origLoadTranscript = loadTranscriptBox;
