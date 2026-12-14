@@ -1,0 +1,11 @@
+[package]
+name = "otx-player"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow.workspace = true
+otx-core = { path = "../otx-core" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

@@ -1,0 +1,10 @@
+[package]
+name = "otx-integrations"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow.workspace = true
+otx-core = { path = "../otx-core" }
+reqwest.workspace = true
+serde.workspace = true

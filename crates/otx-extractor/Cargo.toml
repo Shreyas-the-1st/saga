@@ -1,0 +1,14 @@
+[package]
+name = "otx-extractor"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+otx-core = { path = "../otx-core" }
+reqwest = { workspace = true, features = ["rustls-tls"] }
+rustypipe.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

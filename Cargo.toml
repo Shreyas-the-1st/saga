@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/otx-core",
+    "crates/otx-db",
+    "crates/otx-extractor",
+    "crates/otx-integrations",
+    "crates/otx-player",
+    "crates/otx-sync",
+    "apps/otx-tauri",
+]
+
+[workspace.dependencies]
+anyhow = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+rustypipe = { version = "0.11.4", default-features = false, features = ["rss", "rustls-tls-webpki-roots"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.42", features = ["full"] }

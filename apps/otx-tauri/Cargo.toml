@@ -1,0 +1,21 @@
+[package]
+name = "otx-tauri"
+version = "0.1.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+otx-core = { path = "../../crates/otx-core" }
+otx-db = { path = "../../crates/otx-db" }
+otx-extractor = { path = "../../crates/otx-extractor" }
+otx-integrations = { path = "../../crates/otx-integrations" }
+otx-player = { path = "../../crates/otx-player" }
+otx-sync = { path = "../../crates/otx-sync" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["protocol-asset", ] }
+tokio.workspace = true
