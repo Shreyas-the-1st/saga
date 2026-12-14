@@ -1218,7 +1218,7 @@
       const main = document.getElementById("mainView");
       const host = document.getElementById("persistentPlayerHost");
 
-      const defaultVideo = d.video_streams[0] || d.muxed_streams[0];
+      const idx720 = d.video_streams.findIndex(s => s.quality === "720p"); const defaultVideo = (idx720 !== -1 ? d.video_streams[idx720] : d.video_streams[0]) || d.muxed_streams[0];
       const defaultAudio = d.audio_streams[0];
 
       main.innerHTML = `
@@ -1329,7 +1329,7 @@
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
                 <label style="display:inline-flex;align-items:center;gap:5px;">Quality
                   <select id="qualitySel" onchange="switchQuality()">
-                    ${d.video_streams.map((s, i) => `<option value="v:${i}">${s.quality}</option>`).join("")}
+                    ${d.video_streams.map((s, i) => `<option value="v:${i}" ${(idx720 !== -1 ? i === idx720 : i === 0) ? "selected" : ""}>${s.quality}</option>`).join("")}
                     ${d.muxed_streams.map((s, i) => `<option value="m:${i}">${s.quality} (Muxed)</option>`).join("")}
                     ${(!d.muxed_streams.length && !d.video_streams.length) ? `<option value="">No playable streams</option>` : ""}
                   </select>

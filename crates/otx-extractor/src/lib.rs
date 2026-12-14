@@ -370,10 +370,13 @@ impl Extractor {
                             } else if vcodec != "none" && acodec == "none" && (ext == "mp4" || ext == "webm") {
                                 let h = f.get("height").and_then(|v| v.as_u64()).unwrap_or(0);
                                 if matches!(h, 360 | 480 | 720 | 1080) {
-                                    let prefer_mp4 = ext == "mp4";
-                                    if prefer_mp4 || !by_height.contains_key(&h) {
+                                    let is_avc = vcodec.starts_with("avc1");
+                                    let is_vp9 = vcodec.starts_with("vp9") || vcodec.starts_with("vp09");
+                                    if is_avc || (is_vp9 && !by_height.contains_key(&h)) || !by_height.contains_key(&h) {
                                         let mime = if ext == "mp4" { "video/mp4" } else { "video/webm" };
-                                        by_height.insert(h, (url, mime.to_string()));
+                                        if is_avc || !by_height.contains_key(&h) {
+                                            by_height.insert(h, (url, mime.to_string()));
+                                        }
                                     }
                                 }
                             } else if vcodec != "none" && acodec != "none" && ext == "mp4" {
@@ -601,7 +604,8 @@ impl Extractor {
     }
 
     pub async fn fetch_comments(&self, video_id: &str) -> Vec<CommentItem> {
-        self.rp
+        let rp_items: Vec<CommentItem> = self
+            .rp
             .query()
             .video_comments(video_id, None)
             .await
@@ -623,7 +627,57 @@ impl Extractor {
                     })
                     .collect()
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+
+        if !rp_items.is_empty() {
+            return rp_items;
+        }
+
+        let watch_url = format!("https://www.youtube.com/watch?v={}", video_id);
+        if let Ok(out) = tokio::process::Command::new("yt-dlp")
+            .env("PATH", format!("{}:/usr/local/bin:/usr/bin:/bin", std::env::var("PATH").unwrap_or_default()))
+            .args([
+                "--no-playlist",
+                "--no-warnings",
+                "--skip-download",
+                "--write-comments",
+                "--extractor-args",
+                "youtube:max_comments=25,all,0,0;player_skip=webpage,configs,js",
+                "-J",
+                &watch_url,
+            ])
+            .output()
+            .await
+        {
+            if let Ok(info) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+                if let Some(arr) = info.get("comments").and_then(|c| c.as_array()) {
+                    return arr
+                        .iter()
+                        .take(25)
+                        .map(|c| CommentItem {
+                            author: c
+                                .get("author")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("User")
+                                .to_string(),
+                            text: c
+                                .get("text")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            likes: c.get("like_count").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+                            published: c
+                                .get("_time_text")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                        })
+                        .collect();
+                }
+            }
+        }
+
+        Vec::new()
     }
 }
 
